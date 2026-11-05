@@ -14,6 +14,7 @@ from ._sqe2dos_script_templates import (
     plot_residual_code,
 )
 from .singlephonon_sqe2dos import sqe2dos as singlephonon_sqe2dos
+from .stitch_dos import resample_dos_hist
 
 
 def sqe2dos(
@@ -84,6 +85,9 @@ def sqe2dos(
     """
     mask = sqe.I != sqe.I
     corrected_sqe = sqe
+    # the dos for a previous Ei might be on a different E axis: interpolate it to this one
+    if initdos is not None:
+        initdos = resample_dos_hist(initdos, sqe)
     prev_dos = initdos
     total_rounds = 0
     for roundno in range(MAX_ITERATION):
