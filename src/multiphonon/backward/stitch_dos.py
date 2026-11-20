@@ -129,8 +129,7 @@ def normalize_dos(dos_hist):
 def resample_dos_to_grid(E_previous, g_previous, sigma_previous, Eplus, dE):
     """Re-sample an initial DOS (at a coarser grid) onto the current Ei's energy grid.
 
-    Gets called from multiphonon/backward/sqe2dos.py (otherwise the convergence check
-    fails since the grids differ). Note that each Ei still needs a bin centered at 0.
+    Gets called from multiphonon/backward/sqe2dos.py (otherwise the convergence check fails since the grids differ). Note that each Ei still needs a bin centered at 0.
 
     Variables:
         E_previous, g_previous, sigma_previous : the energy, DOS (and its error bars) from the previous (coarser) Ei
@@ -139,24 +138,32 @@ def resample_dos_to_grid(E_previous, g_previous, sigma_previous, Eplus, dE):
     """
     # Add extra points to Eplus (since the previous energy grid goes higher than the current one)
     E_top = E_previous[-1]
-    n_extra = int(np.ceil((E_top - Eplus[-1]) / dE))  # number of energy steps from Eplus[-1] up to E_top, rounded up
-    E_new = np.concatenate((Eplus, Eplus[-1] + dE * np.arange(1, n_extra + 1)))
+    E_new = np.concatenate(
+        (Eplus, np.arange(Eplus[-1] + dE, E_top + dE, dE))
+    )  # may extend up to one dE past E_top; those points are zeroed below
 
+    # Get variance from sigma
+    var_previous = np.nan_to_num(sigma_previous**2)
+
+    # Setting up things to linearly interpolate by hand
+    idx = np.clip(
+        np.searchsorted(E_previous, E_new), 1, len(E_previous) - 1
+    )  # keep track of where things will be inserted when E_previous is interpolated
+    t = (E_new - E_previous[idx - 1]) / (E_previous[idx] - E_previous[idx - 1])  # 0 at the left neighbour, 1 at the right
+    above_Etop = E_new > E_previous[-1]
     # Get the previous (coarse) DOS on the new grid
-    g_new = np.interp(E_new, E_previous, g_previous, right=0.0)
+    g_new = t * g_previous[idx] + (1 - t) * g_previous[idx - 1]
+    g_new[above_Etop] = 0
+    # Get the errors on the new grid too
+    var_new = (1 - t) ** 2 * var_previous[idx - 1] + t**2 * var_previous[idx]
+    sigma_new = np.sqrt(var_new)
+    sigma_new[above_Etop] = 0
 
     # Renormalize to unit area
-    g_new /= np.sum(g_new) * dE
+    norm = np.sum(g_new) * dE
+    g_new /= norm
+    sigma_new /= norm
 
-    # Error bars: interpolate the RELATIVE error, sigma/g, being careful to leave out points where g=0
-    # (otherwise the interpolation will be pulled down to 0 by those points).
-    has_dos = g_previous > 0
-    rel_previous = np.divide(sigma_previous, g_previous, out=np.zeros_like(g_previous), where=has_dos)
-    rel_new = np.interp(E_new, E_previous[has_dos], rel_previous[has_dos])
-    sigma_new = g_new * rel_new  # after renormalizing, so sigma is scaled correctly with g
-
-    # Note: from Emin to Emax the stitcher later overwrites g and its errors with this (finer) Ei's own results;
-    # the values here matter above Emax.
     return E_new, g_new, sigma_new
 
 
