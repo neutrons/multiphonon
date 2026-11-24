@@ -19,8 +19,10 @@ def sqe(mpsqe, Ei):
     mask = dynamical_range_mask(mpsqe, Ei)
     # set outside to zero
     mpsqe.I[mask] = 0
-    # average
-    aveS = mpsqe.I.sum(0) / np.logical_not(mask).sum(0)
+    # at energies with no reachable Q (e.g. E > Ei) this is 0/0 = nan; those bins are set to nan below anyway
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # average
+        aveS = mpsqe.I.sum(0) / np.logical_not(mask).sum(0)
     # res
     mssqe = mpsqe.copy()
     mssqe.I[:] = aveS[np.newaxis, :]
