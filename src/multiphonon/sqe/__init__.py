@@ -153,8 +153,10 @@ def dynamical_range_mask(sqe, Ei):
     from ..units.neutron import SE2K, e2k
 
     ki = e2k(Ei)
-    kf = Ef**0.5 * SE2K
     import numpy as np
+
+    with np.errstate(invalid="ignore"):  # e_bound > Ei gives Ef < 0 -> nan (sqrt of a neg #)
+        kf = Ef**0.5 * SE2K
 
     kf = np.tile(kf, Q.size)
     kf.shape = Q.size, -1

@@ -90,10 +90,12 @@ def sqe2dos(sqe, T, Ecutoff, elastic_E_cutoff, M, initdos=None, update_weights=N
     # but only at the range of the measurement
     N_Eplus = Eplus.size
     dos_in_range = initdos[(Eplus[0], Eplus[-1])].copy()
+    # where nothing was measured, expse = simse = 0, so these are 0/0 = nan;
+    # the nan DOS values are set to 0 just below, so the warnings are expected
     with np.errstate(divide="ignore", invalid="ignore"):
         dos_in_range.I *= expse / simse
-    # remember the relative error of the dos
-    dos_relative_error = expse_E2**0.5 / expse
+        # remember the relative error of the dos
+        dos_relative_error = expse_E2**0.5 / expse
     # clean up bad values
     dos_in_range.I[dos_in_range.I != dos_in_range.I] = 0
     # clean up data near elastic line

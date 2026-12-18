@@ -1,5 +1,6 @@
 import warnings
 
+import histogram as H
 import numpy as np
 
 
@@ -123,3 +124,67 @@ def normalize_dos(dos_hist):
     dos_hist.I /= norm
     dos_hist.E2 /= norm * norm
     return dos_hist
+
+
+def resample_dos_to_grid(E_previous, g_previous, sigma_previous, Eplus, dE):
+    """Re-sample an initial DOS (at a coarser grid) onto the current Ei's energy grid.
+
+    Gets called from multiphonon/backward/sqe2dos.py (otherwise the convergence check fails since the grids differ). Note that each Ei still needs a bin centered at 0.
+
+    Variables:
+        E_previous, g_previous, sigma_previous : the energy, DOS (and its error bars) from the previous (coarser) Ei
+        E_new, g_new, sigma_new                : the energy, DOS (and its error bars) on the fine grid
+        Eplus, dE                              : the current Ei's bin centers (>= 0) and bin width
+    """
+    # Add extra points to Eplus (since the previous energy grid goes higher than the current one)
+    E_top = E_previous[-1]
+    E_new = np.concatenate(
+        (Eplus, np.arange(Eplus[-1] + dE, E_top + dE, dE))
+    )  # may extend up to one dE past E_top; those points are zeroed below
+
+    # Get variance from sigma
+    var_previous = np.nan_to_num(sigma_previous**2)
+
+    # Setting up things to linearly interpolate by hand
+    idx = np.clip(
+        np.searchsorted(E_previous, E_new), 1, len(E_previous) - 1
+    )  # keep track of where things will be inserted when E_previous is interpolated
+    t = (E_new - E_previous[idx - 1]) / (E_previous[idx] - E_previous[idx - 1])  # 0 at the left neighbour, 1 at the right
+    above_Etop = E_new > E_previous[-1]
+    # Get the previous (coarse) DOS on the new grid
+    g_new = t * g_previous[idx] + (1 - t) * g_previous[idx - 1]
+    g_new[above_Etop] = 0
+    # Get the errors on the new grid too
+    var_new = (1 - t) ** 2 * var_previous[idx - 1] + t**2 * var_previous[idx]
+    sigma_new = np.sqrt(var_new)
+    sigma_new[above_Etop] = 0
+
+    # Renormalize to unit area
+    norm = np.sum(g_new) * dE
+    g_new /= norm
+    sigma_new /= norm
+
+    return E_new, g_new, sigma_new
+
+
+def resample_dos_hist(initdos, sqe):
+    """Histogram wrapper: get the DOS histogram `initdos` onto the grid of `sqe`.
+
+    This is what sqe2dos.py calls. It takes E, I and E2 out of the histogram,
+    calls resample_dos_to_grid, and builds a new DOS histogram.
+    """
+    # Ei grid: get the non-negative bin centers
+    Efull = sqe.E
+    dE = sqe.E[1] - sqe.E[0]
+    Eplus = Efull[Efull > -dE / 2]  # boolean mask
+    Eplus[0] = 0  # rounding cleanup: exactly zero at Eplus[0]
+
+    # Adapting the previous DOS (and its error bars) to the Ei grid
+    E_new, g_new, sigma_new = resample_dos_to_grid(initdos.E, initdos.I, np.sqrt(initdos.E2), Eplus, dE)
+
+    # check that the new grid starts with this Ei grid
+    assert np.allclose(E_new[: Eplus.size], Eplus), "re-sampled DOS grid does not start with Eplus"
+
+    # Make the DOS histogram, as in guess_init_dos (errors= takes the errors squared)
+    Eaxis = H.axis("E", E_new, "meV")
+    return H.histogram("DOS", [Eaxis], data=g_new, errors=sigma_new**2)
